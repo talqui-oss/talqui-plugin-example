@@ -1,0 +1,1 @@
+# talqui-plugin-example
