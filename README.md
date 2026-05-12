@@ -2,7 +2,7 @@
 
 # Talqui Plugin Boilerplate
 
-**A starter kit for building plugins that bridge your systems to the [Talqui](https://docs.talqui.chat) AI-powered customer service platform.**
+**A starter kit for building plugins that bridge your systems to the [Talqui](https://talqui.chat) AI-powered customer service platform.**
 
 [![Node](https://img.shields.io/badge/node-%3E%3D24-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![TypeScript](https://img.shields.io/badge/typescript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
@@ -30,7 +30,7 @@
 
 ## What is Talqui?
 
-[Talqui](https://docs.talqui.chat) is an **omni-channel customer service platform** that unifies conversations across channels (WhatsApp, Instagram, Telegram, marketplace inboxes, custom channels, etc.) and provides a **virtual AI agent** that handles attendance by following the procedures you define.
+[Talqui](https://talqui.chat) is an **omni-channel customer service platform** that unifies conversations across channels (WhatsApp, Instagram, Telegram, marketplace inboxes, custom channels, etc.) and provides a **virtual AI agent** that handles attendance by following the procedures you define.
 
 You do **not** need to host or rewrite any part of Talqui to extend it — Talqui ships with a plugin architecture so that companies and individual developers can plug their own systems into the platform without touching the Talqui core.
 
