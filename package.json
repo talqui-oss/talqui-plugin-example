@@ -1,0 +1,62 @@
+{
+  "name": "talqui-plugin-boilerplate",
+  "description": "Public boilerplate for building plugins that bridge external systems to the Talqui omni-channel platform.",
+  "private": true,
+  "packageManager": "pnpm@10.18.1",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "ISC",
+  "author": "Talqui Developers <developer@talqui.com>",
+  "homepage": "https://github.com/talqui-oss/talqui-plugin-example#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/talqui-oss/talqui-plugin-example.git"
+  },
+  "bugs": {
+    "url": "https://github.com/talqui-oss/talqui-plugin-example/issues"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "prettier": "turbo run prettier",
+    "prettier:fix": "turbo run prettier:fix",
+    "test": "turbo run test",
+    "mcp:inspect": "turbo run mcp:inspect",
+    "commitlint": "commitlint --edit",
+    "prepare": "if [ \"$CI\" != \"true\" ]; then husky; else echo \"Skipping husky in CI\"; fi"
+  },
+  "dependencies": {
+    "@eslint/js": "^9.39.1",
+    "@tsconfig/node22": "^22.0.5",
+    "@types/eslint": "^9.6.1",
+    "@types/jsdom": "^21.1.7",
+    "@types/node": "^22.15.21"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19.3.0",
+    "@commitlint/config-conventional": "^19.2.2",
+    "@eslint-community/eslint-plugin-eslint-comments": "^4.5.0",
+    "@eslint-community/eslint-utils": "^4.7.0",
+    "@eslint/compat": "^1.2.9",
+    "@turbo/gen": "^2.0.4",
+    "@types/eslint": "^9.6.1",
+    "eslint": "catalog:",
+    "eslint-plugin-compat": "catalog:",
+    "globals": "^16.5.0",
+    "husky": "^9.1.7",
+    "prettier": "catalog:",
+    "tsup": "^8.5.1",
+    "turbo": "^2.0.4",
+    "typescript-eslint": "catalog:"
+  },
+  "lint-staged": {
+    "*": [
+      "prettier --write -u",
+      "eslint --fix"
+    ]
+  }
+}

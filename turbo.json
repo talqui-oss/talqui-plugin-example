@@ -1,0 +1,35 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "concurrency": "15",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**"],
+      "cache": false
+    },
+    "lint": {
+      "cache": false,
+      "persistent": true
+    },
+    "prettier": {
+      "cache": false,
+      "persistent": true
+    },
+    "prettier:fix": {
+      "cache": false,
+      "persistent": true
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "test": {
+      "cache": false,
+      "persistent": true
+    },
+    "mcp:inspect": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

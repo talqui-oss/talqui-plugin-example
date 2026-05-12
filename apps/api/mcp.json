@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ice-cream-shop": {
+      "type": "streamable-http",
+      "url": "http://localhost:9050/mcp"
+    }
+  }
+}
