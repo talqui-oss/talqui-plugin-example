@@ -135,6 +135,16 @@ export class OrderCreateFailedError extends ValidationError {
   }
 }
 
+// 400 - Order items string does not parse to valid flavorID/scoops pairs
+export class InvalidOrderItemsError extends ValidationError {
+  public readonly errorCode = 1105;
+  public readonly statusCode = 400;
+
+  constructor({ message }: CategoryErrorProps = {}) {
+    super(message || 'items must be a "flavorID: scoops" list, one pair per line, e.g. "flavor-vanilla: 2".');
+  }
+}
+
 // 404 - Requested flavor does not exist
 export class FlavorNotFoundError extends ValidationError {
   public readonly errorCode = 1100;

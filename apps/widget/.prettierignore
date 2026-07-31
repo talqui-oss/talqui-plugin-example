@@ -1,0 +1,21 @@
+# NPM
+npm-debug.log
+node_modules/
+.npm
+
+# Caches
+.cache
+.eslintcache
+
+# Builds
+dist
+
+# Editor
+.nova
+.vscode
+
+# macOS
+.DS_Store
+
+# Misc.
+*.md

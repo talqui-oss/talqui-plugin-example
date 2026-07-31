@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 
 import { ICatchErrorDeps } from './types';
+import { normalizeOpenAiSafeSchema } from './normalizeOpenAiSafeSchema';
 
 export interface ToolDefinition {
   description: string;
@@ -67,7 +68,7 @@ export class ToolsRouter {
       {
         title: toolName,
         description: toolDefinition.description,
-        inputSchema: toolDefinition.inputSchema.strict(),
+        inputSchema: normalizeOpenAiSafeSchema(toolDefinition.inputSchema).strict(),
       },
       errorHandledHandler
     );

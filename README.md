@@ -107,20 +107,27 @@ Test every tool you intend to ship. When the Talqui homologation team receives y
 ```
 talqui-plugin-boilerplate/
 ├── apps/
-│   └── api/                # ← The plugin itself (Express + MCP server)
+│   ├── api/                # ← The plugin backend (Express + MCP server)
+│   │   ├── src/
+│   │   │   ├── @application/      # Domain layer (entities, use cases, services)
+│   │   │   ├── @infra/            # Infrastructure (routes, controllers, MCP tools)
+│   │   │   ├── server/            # Inline HTTP + MCP server framework
+│   │   │   └── index.ts           # Entry point
+│   │   ├── mcp.json               # MCP Inspector configuration
+│   │   └── README.md              # Full API guide — start here when coding
+│   └── widget/             # ← Sidebar UI (Vue 3 + Vite, embedded as an iframe)
 │       ├── src/
-│       │   ├── @application/      # Domain layer (entities, use cases, services)
-│       │   ├── @infra/            # Infrastructure (routes, controllers, MCP tools)
-│       │   ├── server/            # Inline HTTP + MCP server framework
-│       │   └── index.ts           # Entry point
-│       ├── mcp.json               # MCP Inspector configuration
-│       └── README.md              # Full API guide — start here when coding
+│       │   ├── utils/             # Host event dialogue (pluginBridge.ts) + helpers
+│       │   ├── components/ui/     # shadcn-vue primitives (Tailwind + Lucide)
+│       │   ├── views/             # Routed screens
+│       │   └── main.ts            # Entry point (mounts, then opens the host channel)
+│       └── README.md              # Full widget guide
 ├── packages/                       # Shared monorepo packages (lint config)
 ├── turbo.json                      # Monorepo task pipelines
 └── pnpm-workspace.yaml
 ```
 
-> Most of your work happens inside [`apps/api/`](apps/api/). Open [`apps/api/README.md`](apps/api/README.md) for the full developer guide, including how to add new tools, new routes, and replace the demo domain with your own.
+> Backend work happens inside [`apps/api/`](apps/api/) — see [`apps/api/README.md`](apps/api/README.md) for adding tools/routes and replacing the demo domain. The optional operator UI lives in [`apps/widget/`](apps/widget/) — see [`apps/widget/README.md`](apps/widget/README.md).
 
 ## Submitting your plugin to Talqui
 
@@ -137,6 +144,7 @@ From that point on, every Talqui tenant subscribed to your plugin can use its to
 ## Documentation
 
 - 📘 **[`apps/api/README.md`](apps/api/README.md)** — full developer guide for the API
+- 🖼️ **[`apps/widget/README.md`](apps/widget/README.md)** — the sidebar widget UI (Vue 3 + shadcn-vue)
 - 📐 **[`AGENTS.md`](AGENTS.md)** — high-level architectural map (also referenced by AI coding assistants)
 - 🌐 **[docs.talqui.chat](https://docs.talqui.chat)** — Talqui platform documentation
 - 🔐 **[Authentication](https://docs.talqui.chat/guides/introduction/authentication/)** — how plugin tokens and plugin connection tokens work

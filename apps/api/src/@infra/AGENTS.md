@@ -50,6 +50,18 @@ Tools live in `@infra/http/mcp/tools/` and consist of:
 
 They are registered via `ToolsRouter` (from `@/server/mcp-tools-router`) and use the `withConnection` middleware to resolve the tenant's plugin connection from the Plugin Controller.
 
+### Never use `.optional()` / `.default()` / `.record()` / `z.unknown()` / `z.any()` / nested `z.object()` in a tool schema
+
+OpenAI's strict function-calling mode requires **every** property of a tool's JSON Schema to be listed in `required`. `z.optional()` and `z.default()` both drop the field from `required`, silently breaking that contract. It also requires **`additionalProperties: false` on every single object** and a `type` key on every schema node — which rules out any dynamic/arbitrary-key object entirely. `z.record()`, `z.object({}).catchall(...)`, `z.unknown()`, and `z.any()` all produce a schema that violates one of these (a `propertyNames` keyword strict mode rejects outright, a non-`false` `additionalProperties`, or a typeless `{}` node). **There is no JSON-Schema-shape workaround for a "free-form key/value map" in strict mode — full stop.** ESLint enforces all of this as an **error** on `**/apps/api/src/@infra/http/mcp/tools/**/*.tool.ts`.
+
+Instead:
+- Optional semantics: `z.string().describe('... (Optional Field, send "" for empty)')` (required field, documented as optional)
+- Default semantics: `z.enum([...]).describe('... (Default value: "note")')` (required field, documented default)
+- Arbitrary key/value data, whether a "map" (CRM custom fields) or a "list of pairs" (order items): `z.string()` documented as a simple `"key: value"` list, **one pair per line, no JSON** — models are more reliable at producing this than correctly escaped/nested JSON inside a string. Parse it in the handler with `parseKeyValueLines()` (`src/utils/parseKeyValueLines.ts`) and throw a `ValidationError` subclass if it doesn't parse. See `OpportunityCreate.tool.ts` in `talqui-plugin-crms` (`customFields` + `InvalidCustomFieldsError`) and `OrderCreate.tool.ts` here (`items` as `"flavorID: scoops"` lines + `InvalidOrderItemsError`) for reference implementations.
+- Nested objects in general: don't, not even a fixed-shape one inside an array (e.g. `z.array(z.object({...}))`). Only the top-level `z.object({...})` that defines the whole tool schema is allowed — no exceptions, even for schemas that would themselves be strict-mode-valid in isolation.
+
+`ToolsRouter`'s `normalizeOpenAiSafeSchema()` (`@/server/normalizeOpenAiSafeSchema`) tolerates `.optional()`/`.default()`/`.record()` as a defensive safety net, auto-rewriting them at registration time. Note the `.record()` rewrite is only a **partial** mitigation — it clears the `propertyNames` rejection but still can't produce `additionalProperties: false`, so it doesn't make the schema fully compliant on its own. The router does **not** cover `z.unknown()`/`z.any()`/nested `z.object()` at all — these are lint-only with no runtime fallback. Tool authors should never rely on any of these safety nets; write schemas the safe way from the start.
+
 ## Plugin Controller
 
 `@infra/plugin-controller/` keeps the SocketIO + REST connection to Talqui Core that registers this plugin's tenants. It's optional — leave the `PLUGIN_*` / `RTM_*` env vars empty and the server still boots; you just won't receive tenant connection events.

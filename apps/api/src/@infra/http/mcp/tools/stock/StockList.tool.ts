@@ -9,7 +9,7 @@ import { IceCreamStockServiceFactory } from '@/@application/services/ice-cream-s
 import { StockListUseCase } from '@/@application/usecases/stock/StockList.usecase';
 
 export const stockListSchema = z.object({
-  flavorID: z.string().optional().describe('Optional flavorID to filter stock items by a specific flavor.'),
+  flavorID: z.string().describe('FlavorID to filter stock items by a specific flavor (Optional Field, send "" for empty)'),
 });
 
 type InputType = z.infer<typeof stockListSchema>;
