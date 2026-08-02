@@ -1,5 +1,11 @@
 <template>
-  <div class="flex h-full flex-col bg-background text-foreground">
+  <!-- Popup mode: a standalone modal iframe (e.g. /popup/order). No shell, no dialogue. -->
+  <div v-if="isPopup" class="h-full bg-background text-foreground">
+    <router-view />
+  </div>
+
+  <!-- Sidebar mode: the embedded widget shell. -->
+  <div v-else class="flex h-full flex-col bg-background text-foreground">
     <!-- Loading state -->
     <div v-if="isLoading" class="flex h-full w-full items-center justify-center">
       <Spinner class="size-8" />
@@ -35,20 +41,23 @@
 <script lang="ts">
 import { mapActions, mapState } from 'pinia';
 import { defineComponent, markRaw } from 'vue';
-import { IceCream, MapPin } from 'lucide-vue-next';
+import { Boxes, IceCream } from 'lucide-vue-next';
 import { useSettingsStore } from './store/settings';
 import { Spinner } from '@/components/ui/spinner';
 import { listenToParent, emitWidgetHeight, emitAcquireSession } from '@/utils/pluginBridge';
 
 /**
  * @file App.vue
- * @description Root widget shell: renders the routed view plus the bottom navigation.
+ * @description Root component. It serves two kinds of frames:
  *
- * On mount it opens the event channel with the Talqui Web App and runs the boot
- * dialogue (see src/utils/pluginBridge.ts):
- *   1. the host sends `widget:init` (our instance id) — we then reveal the UI,
- *      report our height, and ASK "which conversation is open?" (`widget:acquire-session`);
- *   2. the host ANSWERS with `widget:session`, which we store for API calls.
+ * • Sidebar mode (default) — the embedded widget shell (routed view + bottom nav).
+ *   On mount it opens the event channel with the Talqui Web App and runs the boot
+ *   dialogue (see src/utils/pluginBridge.ts): `widget:init` reveals the UI and asks
+ *   `widget:acquire-session`; the host replies `widget:session`, which we store.
+ *
+ * • Popup mode (`/popup/...`) — a separate modal iframe the host opens via `modal:show`.
+ *   It has no shell and does NOT run the dialogue; it reads its context from URL query
+ *   params instead (see src/utils/popupBridge.ts).
  */
 export default defineComponent({
   name: 'App',
@@ -59,12 +68,14 @@ export default defineComponent({
 
   data() {
     return {
+      // Popup frames render bare (no nav, no dialogue). Fixed for the frame's lifetime.
+      isPopup: window.location.pathname.startsWith('/popup'),
       // Cleanup handle for the parent-message listener (non-reactive by nature).
       stopListening: null as null | (() => void),
       // markRaw: icon components are static, keep them out of Vue's reactivity system.
       tabs: [
         { to: '/flavors', label: 'Sabores', icon: markRaw(IceCream) },
-        { to: '/addresses', label: 'Locais', icon: markRaw(MapPin) },
+        { to: '/stock', label: 'Estoque', icon: markRaw(Boxes) },
       ],
     };
   },
@@ -78,6 +89,9 @@ export default defineComponent({
   },
 
   mounted() {
+    // Popups don't take part in the sidebar dialogue.
+    if (this.isPopup) return;
+
     // Open the channel and answer/ask across it.
     this.stopListening = listenToParent({
       // The host tells us who we are.

@@ -18,30 +18,39 @@ The host includes the auth context in the session payload, so read the token fro
 
 ## Making requests — plain axios in the store
 
-There is **no HTTP client abstraction** in this boilerplate. Call your Plugin API with `axios` directly inside a store action — it's the simplest thing to read and change. `VITE_PLUGIN_API_ADDRESS` is the base URL (see `.env.development`).
+There is **no HTTP client abstraction** in this boilerplate. Call your Plugin API with `axios` directly inside a store action — it's the simplest thing to read and change. `VITE_PLUGIN_API_ADDRESS` is the base URL (see `.env.development`); the token comes from `settings.session?.token`.
 
-Create `src/store/<domain>.ts`:
+Working examples ship in this folder: **`flavors.ts`** (`POST /flavors/search`) and **`stock.ts`** (`POST /stock/list`). The pattern:
 
-- **State** is plain data.
+- **State** is plain data (`items`, `loading`, `error`).
 - **Actions** call `axios` and mutate state (grab the token from the settings store).
-- **Views/components** dispatch actions and read state — they don't fetch directly.
+- **Views** read state and dispatch actions — they don't fetch directly.
 
 ```ts
 import axios from 'axios';
 import { defineStore } from 'pinia';
 import { useSettingsStore } from './settings';
+import type { IFlavor } from '@/types/iceCream';
+
+const API_ADDRESS = import.meta.env.VITE_PLUGIN_API_ADDRESS;
 
 export const useFlavorsStore = defineStore('flavors', {
-  state: () => ({ items: [] as unknown[], loading: false }),
+  state: () => ({ flavors: [] as IFlavor[], loading: false, error: '' }),
   actions: {
     async fetch() {
       const settings = useSettingsStore();
       this.loading = true;
+      this.error = '';
       try {
-        const { data } = await axios.get(`${import.meta.env.VITE_PLUGIN_API_ADDRESS}/flavors`, {
-          headers: { Authorization: `Bearer ${settings.session?.token ?? ''}` },
-        });
-        this.items = data;
+        const { data } = await axios.post<{ flavors: IFlavor[] }>(
+          `${API_ADDRESS}/flavors/search`,
+          { field: 'name', value: '' },
+          { headers: { Authorization: `Bearer ${settings.session?.token ?? ''}` } }
+        );
+        this.flavors = data.flavors;
+      } catch (err) {
+        this.error = 'Não foi possível carregar os sabores.';
+        console.error(err);
       } finally {
         this.loading = false;
       }
@@ -50,4 +59,4 @@ export const useFlavorsStore = defineStore('flavors', {
 });
 ```
 
-> Prefer stores for shared/persisted data. For a one-off request tied to a single screen, calling `axios` straight from that component's method is fine too — keep it wherever it's easiest to follow.
+> Prefer stores for shared data. For a request tied to a single, isolated screen — like `PopupOrderView.vue`, which has no access to the sidebar's Pinia state — calling `axios` straight from the component method is fine too.

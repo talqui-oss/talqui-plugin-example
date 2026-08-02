@@ -21,7 +21,7 @@ Two apps:
 
   The API also opens an optional **SocketIO + REST connection to the Talqui Core RTM channel** so the plugin can be registered against tenants once Talqui hands the user a `PLUGIN_ID` / `PLUGIN_TOKEN`.
 
-- **[`apps/widget/`](apps/widget/)** — an optional **operator sidebar UI** (Vue 3 + Vite) that Talqui embeds as an iframe next to a conversation. It renders after a `widget:init` handshake from the host and calls the Plugin API. It is fully self-contained: the widget ⇄ host communication is a small event dialogue in `apps/widget/src/utils/pluginBridge.ts` (plain `window.postMessage`, no private packages), requests use plain `axios` in Pinia stores, and the UI uses **shadcn-vue + Tailwind + Lucide** instead of the private design system.
+- **[`apps/widget/`](apps/widget/)** — an optional **operator sidebar UI** (Vue 3 + Vite) that Talqui embeds as an iframe next to a conversation. It consumes the Plugin API end-to-end (lists flavors + stock, and creates orders through a `modal:show` popup) to demonstrate both reads and writes. It is fully self-contained: the widget ⇄ host communication is a small event dialogue in `apps/widget/src/utils/pluginBridge.ts` (plain `window.postMessage`, no private packages), requests use plain `axios` in Pinia stores, and the UI uses **shadcn-vue + Tailwind + Lucide** instead of the private design system.
 
 ## System diagram
 

@@ -41,17 +41,24 @@ src/
 ├── assets/index.css     # Tailwind v4 + shadcn design tokens (retheme here)
 ├── components/
 │   ├── ui/              # shadcn-vue primitives (Button, Spinner) — vendored
-│   ├── FlavorListItem.vue
-│   └── LocationCard.vue
+│   └── FlavorListItem.vue
 ├── dev/mockParent.ts    # DEV-only parent-dialogue simulator
 ├── lib/utils.ts         # cn() Tailwind class merge (shadcn)
-├── router/              # Vue Router (home → addresses, /flavors, /addresses)
-├── store/               # -> READ src/store/AGENTS.md  (settings.ts = host context)
+├── router/              # Vue Router (/flavors, /stock, /popup/order/:flavorID)
+├── store/               # -> READ src/store/AGENTS.md
+│   ├── settings.ts      # host context (widgetID, session)
+│   ├── flavors.ts       # flavors catalog (POST /flavors/search)
+│   └── stock.ts         # stock levels (POST /stock/list)
+├── types/iceCream.ts    # API domain types (IFlavor, IStockItem, IOrder)
 ├── utils/
 │   ├── formatters.ts    # pure formatting helpers
-│   └── pluginBridge.ts  # widget ⇄ host event dialogue (plain window.postMessage)
-├── views/               # routed pages (lazy-loaded)
-├── App.vue              # shell: opens the host channel on mount + bottom nav
+│   ├── pluginBridge.ts  # sidebar ⇄ host event dialogue (plain window.postMessage)
+│   └── popupBridge.ts   # open/close/size POPUPS via modal:show
+├── views/
+│   ├── FlavorsView.vue    # catalog + stock, with an "order" button (sidebar tab)
+│   ├── StockView.vue      # stock batches (sidebar tab)
+│   └── PopupOrderView.vue # order form shown as a popup (/popup/order/:flavorID)
+├── App.vue              # sidebar shell (opens the channel) OR bare popup frame
 └── main.ts              # entry: Pinia, Router, mount
 ```
 
@@ -72,4 +79,9 @@ App components/views use the **Options API** (`data`, `computed`, `methods`). Th
 This app is a public quickstart. Do **not** reintroduce `@talqui-chat/*` packages, private registries, or `github:` deps. The host dialogue lives in `src/utils/pluginBridge.ts` (plain functions) — edit it freely.
 
 ### 4. Data flow — plain axios, no HTTP client
-There is no HTTP abstraction. To fetch from the Plugin API, call `axios` directly inside a Pinia store action (or, for a one-off, a component method) — read the token from the settings store and use `VITE_PLUGIN_API_ADDRESS` as the base URL. See [`src/store/AGENTS.md`](src/store/AGENTS.md) for the exact pattern. The demo screens (Flavors, Addresses) use static data as placeholders you replace.
+There is no HTTP abstraction. Call `axios` directly inside a Pinia store action (or, for an isolated popup, a component method) — read the token from the settings store (`session.token`) and use `VITE_PLUGIN_API_ADDRESS` as the base URL. The stores `flavors.ts` / `stock.ts` are working examples; `PopupOrderView.vue` shows the in-component variant. See [`src/store/AGENTS.md`](src/store/AGENTS.md).
+
+### 5. Popups (`modal:show`)
+A view can ask the host to open a **second, modal iframe** over the conversation — used here for the order form. The flavors list calls `openPopup(...)` (`src/utils/popupBridge.ts`), which sends `modal:show` with a URL pointing at this app's `/popup/order/:flavorID` route. The popup is a bare frame (no sidebar shell, no dialogue) that reads its context from URL query params, calls the API, and closes itself with `closePopup(...)`. `App.vue` renders popup routes without the shell.
+
+> The demo consumes the Plugin API end-to-end: `flavors/search` + `stock/list` (sidebar) and `flavors/read` + `orders/create` (popup). Replace the ice-cream domain with your own.

@@ -47,6 +47,16 @@ Point the widget at your Plugin API with the env var (already defaulted):
 VITE_PLUGIN_API_ADDRESS=http://localhost:9050/v1
 ```
 
+Run the API too (`pnpm --filter <api> dev` in `apps/api`, port 9050) so the widget has data to load.
+
+## What the demo does (consumes the Plugin API end-to-end)
+
+- **Sabores** tab — flavor catalog from `POST /flavors/search`, enriched with stock from `POST /stock/list` (`src/store/flavors.ts`, `src/store/stock.ts`).
+- **Estoque** tab — stock batches from `POST /stock/list`.
+- **Order popup** — the "Pedir" button asks the host to open a modal iframe (`modal:show`) at `/popup/order/:flavorID`. That popup reads the flavor with `POST /flavors/read` and places the order with `POST /orders/create`, then closes itself. See `src/utils/popupBridge.ts` and `src/views/PopupOrderView.vue`.
+
+> **Testing the popup in standalone dev:** `modal:show` only does something inside the real Talqui host. To preview the popup form locally, open its route directly, e.g. `http://localhost:9060/popup/order/flavor-vanilla`.
+
 ## Build
 
 ```bash

@@ -10,7 +10,7 @@
       <div class="relative flex items-center">
         <Search class="pointer-events-none absolute left-2.5 size-[18px] text-muted-foreground" />
         <input
-          v-model="searchQuery"
+          v-model="search"
           type="text"
           placeholder="Buscar sabores..."
           class="h-9 w-full rounded-md border border-input bg-background pr-3 pl-9 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -18,47 +18,58 @@
       </div>
     </div>
 
-    <!-- List -->
-    <div class="flex flex-col gap-0.5 p-3">
-      <FlavorListItem
-        v-for="flavor in filteredFlavors"
-        :key="flavor.id"
-        :name="flavor.name"
-        :stock-status="flavor.stockStatus"
-        :icon="flavor.icon"
-        :icon-variant="flavor.iconVariant"
-        @click="onFlavorClick(flavor)"
-      />
+    <!-- Body -->
+    <div class="flex-1 overflow-y-auto p-3">
+      <!-- Loading -->
+      <div v-if="isLoading" class="flex h-full items-center justify-center">
+        <Spinner class="size-7" />
+      </div>
 
-      <div
-        v-if="filteredFlavors.length === 0"
-        class="flex flex-col items-center justify-center gap-2 p-8 text-muted-foreground"
-      >
-        <Search class="size-7" />
-        <p class="m-0 text-[13px] font-semibold text-muted-foreground">Nenhum sabor encontrado</p>
+      <!-- Error -->
+      <div v-else-if="error" class="flex flex-col items-center justify-center gap-2 p-8 text-center">
+        <p class="m-0 text-[13px] font-semibold text-red-600">{{ error }}</p>
+        <Button variant="outline" size="sm" @click="load">Tentar novamente</Button>
+      </div>
+
+      <!-- List -->
+      <div v-else class="flex flex-col gap-0.5">
+        <FlavorListItem
+          v-for="flavor in filteredFlavors"
+          :key="flavor.flavorID"
+          :flavor="flavor"
+          :quantity="quantityByFlavor[flavor.flavorID] ?? 0"
+          @order="onOrder"
+        />
+
+        <div
+          v-if="filteredFlavors.length === 0"
+          class="flex flex-col items-center justify-center gap-2 p-8 text-muted-foreground"
+        >
+          <Search class="size-7" />
+          <p class="m-0 text-[13px] font-semibold text-muted-foreground">Nenhum sabor encontrado</p>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script lang="ts">
-import { defineComponent, markRaw, type Component } from 'vue';
-import { IceCream, IceCreamCone, Search } from 'lucide-vue-next';
+import { defineComponent } from 'vue';
+import { IceCreamCone, Search } from 'lucide-vue-next';
+import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
 import FlavorListItem from '../components/FlavorListItem.vue';
-
-interface Flavor {
-  id: string;
-  name: string;
-  stockStatus: 'in-stock' | 'low-stock' | 'out-of-stock';
-  icon: Component;
-  iconVariant: 'primary' | 'warning' | 'neutral';
-}
+import { useFlavorsStore } from '@/store/flavors';
+import { useStockStore } from '@/store/stock';
+import { useSettingsStore } from '@/store/settings';
+import { openPopup } from '@/utils/popupBridge';
+import type { IFlavor } from '@/types/iceCream';
 
 /**
  * @file FlavorsView.vue
- * @description Demo screen listing ice-cream flavors with a client-side search.
- * Replace the static `flavors` data with a Pinia store action that calls your Plugin
- * API with plain axios (see src/store/AGENTS.md) when wiring a real integration.
+ * @description Lists the flavor catalog fetched from the Plugin API (`/flavors/search`)
+ * enriched with stock levels (`/stock/list`). Each flavor has an "order" button that
+ * opens the order popup on the host via `modal:show` (see src/utils/popupBridge.ts).
  */
 export default defineComponent({
   name: 'FlavorsView',
@@ -66,58 +77,64 @@ export default defineComponent({
   components: {
     IceCreamCone,
     Search,
+    Button,
+    Spinner,
     FlavorListItem,
   },
 
   data() {
     return {
-      searchQuery: '',
-      flavors: [
-        {
-          id: '1',
-          name: 'Baunilha de Madagascar',
-          stockStatus: 'in-stock',
-          icon: markRaw(IceCream),
-          iconVariant: 'primary',
-        },
-        {
-          id: '2',
-          name: 'Chocolate Belga',
-          stockStatus: 'low-stock',
-          icon: markRaw(IceCreamCone),
-          iconVariant: 'warning',
-        },
-        {
-          id: '3',
-          name: 'Morango Premium',
-          stockStatus: 'in-stock',
-          icon: markRaw(IceCream),
-          iconVariant: 'primary',
-        },
-        {
-          id: '4',
-          name: 'Pistache Siciliano',
-          stockStatus: 'out-of-stock',
-          icon: markRaw(IceCreamCone),
-          iconVariant: 'neutral',
-        },
-      ] as Flavor[],
+      search: '',
     };
   },
 
   computed: {
-    filteredFlavors(): Flavor[] {
-      if (!this.searchQuery.trim()) {
-        return this.flavors;
-      }
-      const query = this.searchQuery.toLowerCase();
-      return this.flavors.filter((flavor) => flavor.name.toLowerCase().includes(query));
+    flavorsStore() {
+      return useFlavorsStore();
+    },
+
+    stockStore() {
+      return useStockStore();
+    },
+
+    isLoading(): boolean {
+      return this.flavorsStore.loading || this.stockStore.loading;
+    },
+
+    error(): string {
+      return this.flavorsStore.error || this.stockStore.error;
+    },
+
+    quantityByFlavor(): Record<string, number> {
+      return this.stockStore.quantityByFlavor;
+    },
+
+    filteredFlavors(): IFlavor[] {
+      const query = this.search.trim().toLowerCase();
+      const flavors = this.flavorsStore.flavors;
+      if (!query) return flavors;
+      return flavors.filter((flavor) => flavor.name.toLowerCase().includes(query));
     },
   },
 
+  mounted() {
+    this.load();
+  },
+
   methods: {
-    onFlavorClick(flavor: Flavor) {
-      console.log('onFlavorClick(): flavor', flavor);
+    load() {
+      this.flavorsStore.fetch();
+      this.stockStore.fetch();
+    },
+
+    onOrder(flavor: IFlavor) {
+      // Ask the host to open the order form as a popup over the conversation.
+      openPopup({
+        operation: 'order',
+        refID: flavor.flavorID,
+        title: `Pedido — ${flavor.name}`,
+        widgetID: useSettingsStore().getWidgetID ?? '',
+      });
     },
   },
 });

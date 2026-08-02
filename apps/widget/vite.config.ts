@@ -6,7 +6,7 @@ import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
   server: {
-    port: 3000,
+    port: 9060,
   },
   plugins: [vue(), tailwindcss()],
   resolve: {
