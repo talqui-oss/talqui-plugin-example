@@ -5,6 +5,8 @@ import { defineConfig } from 'vite';
 import { fileURLToPath, URL } from 'node:url';
 
 export default defineConfig({
+  // The Plugin API serves this build under /widget/ (the `surfaces.widget` address of the manifest).
+  base: '/widget/',
   server: {
     port: 9060,
   },

@@ -9,6 +9,7 @@ This folder (`src/@infra`) contains the **Frameworks, Delivery Mechanisms, and E
 ```
 src/@infra/
 ├── adapters/
+│   ├── talquiAuthorization.ts          # The plugin's credential towards Talqui (OAuth client token)
 │   ├── module-name/
 │   │   └── ModuleAdapter.<Provider>.ts # Low-level client (in-memory demo or your HTTP client)
 ├── controllers/                        # HTTP API handlers
@@ -17,13 +18,20 @@ src/@infra/
 │       └── Action.controller.ts
 ├── http/
 │   ├── express/
+│   │   ├── middlewares/                # operator-auth.middleware.ts (widget routes)
 │   │   └── routes/                     # Express Router definitions
 │   └── mcp/
 │       └── tools/                      # MCP Tool handlers
 │           ├── index.ts                # Tool registration
 │           └── module-name/
 │               └── Action.tool.ts
-└── plugin-controller/                  # SocketIO + REST registration with Talqui Core RTM
+├── plugin/                             # What Talqui itself calls
+│   ├── manifest.ts                     # Manifest zod schema (local copy of the SDK's) + buildManifest + hashOf
+│   ├── invoke-guard.ts                 # SECURITY: who may invoke a capability
+│   ├── router.ts                       # /.well-known/talqui-plugin, /.talqui/*, /widget (before helmet)
+│   ├── capabilities/                   # index.ts (the list) + one <Name>.capability.ts each
+│   └── @types/plugin.types.ts
+└── plugin-controller/                  # SocketIO + REST bridge to the Talqui platform
 ```
 
 ## Controllers
@@ -48,7 +56,7 @@ Tools live in `@infra/http/mcp/tools/` and consist of:
 1. A **Zod schema** with `.describe()` on every field (essential for AI Agents).
 2. A **handler function** that creates the service via factory and executes the Use Case.
 
-They are registered via `ToolsRouter` (from `@/server/mcp-tools-router`) and use the `withConnection` middleware to resolve the tenant's plugin connection from the Plugin Controller.
+They are registered via `ToolsRouter` (from `@/server/mcp-tools-router`). Authentication happens before any tool runs (`requireMcpInvoke`); a tool that takes a `tenantID` argument only ever receives the owner tenant.
 
 ### Never use `.optional()` / `.default()` / `.record()` / `z.unknown()` / `z.any()` / nested `z.object()` in a tool schema
 
@@ -62,9 +70,25 @@ Instead:
 
 `ToolsRouter`'s `normalizeOpenAiSafeSchema()` (`@/server/normalizeOpenAiSafeSchema`) tolerates `.optional()`/`.default()`/`.record()` as a defensive safety net, auto-rewriting them at registration time. Note the `.record()` rewrite is only a **partial** mitigation — it clears the `propertyNames` rejection but still can't produce `additionalProperties: false`, so it doesn't make the schema fully compliant on its own. The router does **not** cover `z.unknown()`/`z.any()`/nested `z.object()` at all — these are lint-only with no runtime fallback. Tool authors should never rely on any of these safety nets; write schemas the safe way from the start.
 
+## Talqui credential (`adapters/talquiAuthorization.ts`)
+
+The only module that reads `AUTH_*` / `PLUGIN_TOKEN`. `getAccessToken()` is the cached `client_credentials` token (renewed 5 min early, single-flight); `withTalquiAuthorization(axios)` sets the header per request and retries once on 401; `hasPlatformCredential()` is `false` when unregistered and throws on a partial set. Errors thrown from here are new `Error`s or have the `Authorization` header removed. Any new outbound call to Talqui goes through `withTalquiAuthorization`.
+
+## Plugin surface (`plugin/`)
+
+- **Manifest**: `manifest.ts` is a hand-kept copy of the internal SDK's schema (version in the header; `sdkVersion` in the served manifest). `buildManifest` runs once at boot from `src/plugin.config.ts` + `capabilities/index.ts`; `plugin.urn` = `PLUGIN_URN` or `urn:talqui:<slug>:0`. `mcp` is declared in `plugin.config.ts` but emitted at the manifest root, and omitted when absent so the hash does not change. A change to identity, capabilities or `PUBLIC_URL` needs a restart and a "Sync" in Talqui.
+- **Capabilities**: an `ICapability` (`id`, `version`, zod `inputs`, `outputs`, `writes`, `timeoutMs`, `execute`). The same object can be listed as a chatbot block and a workflow step. `execute` calls a use case and returns `{ output, variables? }`; variable values are strings.
+- **Invoke guard**: one private `authenticate(authorization, callers, tenantIDs)` implements the rules; `authenticateInvoke(authorization, body)` (capabilities: Workflows + chatbot, body `tenantID` required) and `requireMcpInvoke` (Express middleware for `POST /mcp`: `urn:talqui:agents:0` + `urn:talqui:services-ai:0`, every `tools/call` `arguments.tenantID` must be the owner tenant) are the two entry points. Never fork the rules into a second file. MCP answers every refusal as a JSON-RPC 401 with `WWW-Authenticate: Bearer` and logs `McpAuthRejected` (token did not resolve) or `McpInvokeAuthorized`. Rules and their order are documented in the file header and mirror the SDK (0.4.0) and the MCP server package (0.7.0). Log names (`CapabilityCallerRejected`, `CapabilityAudienceRejected`, `CapabilityTenantRejected`) are part of that mirror. Legacy plugins (no tenant in the URN) cannot receive invokes. Active introspection answers are cached through `createIdentityCache` (`src/utils/identityCache.ts`: Map keyed by the SHA-256 of the token, 60 s capped by the token's `exp`, 1000 entries, oldest evicted). Cache the identity, never the verdict: rules 5 to 7 run on every request, and refusals or errors are never stored. Per-process, so a revoked token stays valid up to 60 s. Do not add bypasses or new callers without updating the header.
+- **Router**: mounted through `HttpServer.init({ beforeHelmet })` because helmet's `Cross-Origin-Resource-Policy` and `X-Frame-Options` defaults would block the icon and the widget iframe. Errors go to the shared `catchError` middleware with `next(error)`.
+- **Install hook** (`POST /.talqui/install-hooks/pre`): called by the registration before the plugin has credentials, so it cannot be authenticated. Validate the body, do nothing sensitive, answer a JSON object (merged into the connection settings).
+
+## Operator auth (`http/express/middlewares/operator-auth.middleware.ts`)
+
+`requireOperator` forwards the `Authorization` header (the operator's `p-token`, sent by the widget) to `${REST_API_ADDRESS}/whoami`, requires an operator identity of the plugin's tenant (owner tenant of `PLUGIN_URN`; any connected tenant for a legacy plugin; `superuser` passes) and sets `req.context.operator = { operatorID, operatorEmail }`. Operator identities are cached with the same `createIdentityCache` helper (60 s, keyed by the hash of the header); the tenant check runs on every request. Apply it to every `/v1` route the widget calls. Closed by default: an unregistered plugin answers 401. The only opt-out is `WIDGET_AUTH_DISABLED="true"`, checked at boot by `assertAuthOptOuts` (`src/utils/authOptOut.ts`, called from `src/index.ts`; it applies the same rules to `MCP_AUTH_DISABLED`): the boot fails in production or on a registered plugin, and a `WidgetAuthDisabled` / `McpAuthDisabled` warning is printed otherwise. Never add an implicit bypass.
+
 ## Plugin Controller
 
-`@infra/plugin-controller/` keeps the SocketIO + REST connection to Talqui Core that registers this plugin's tenants. It's optional — leave the `PLUGIN_*` / `RTM_*` env vars empty and the server still boots; you just won't receive tenant connection events.
+`@infra/plugin-controller/` keeps the SocketIO + REST connection to the Talqui platform. `index.ts` calls `Plugin.init()` only when `hasPlatformCredential()` is true. The socket `auth` option is a callback (a fresh token on every reconnect) and the axios instance is wrapped with `withTalquiAuthorization`. Log lines: `PluginConnected`, `PluginConnectionsSynced`, `RtmEventReceived`, `RtmConnectError`, `RtmAuthorizationFailed`, `PluginsAgentError`.
 
 ## Error Handling
 

@@ -37,7 +37,7 @@ export const useStockStore = defineStore('stock', {
         const { data } = await axios.post<{ stockItems: IStockItem[] }>(
           `${API_ADDRESS}/stock/list`,
           {},
-          { headers: { Authorization: `Bearer ${settings.session?.token ?? ''}` } }
+          { headers: { Authorization: `Bearer ${settings.token}` } }
         );
         this.items = data.stockItems;
       } catch (err) {

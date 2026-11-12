@@ -30,7 +30,7 @@ const routes = [
 ];
 
 const router = createRouter({
-  history: createWebHistory(),
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes,
   linkActiveClass: 't-router-link--active',
   linkExactActiveClass: 't-router-link--exact-active',

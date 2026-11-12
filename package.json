@@ -16,7 +16,7 @@
     "url": "https://github.com/talqui-oss/talqui-plugin-example/issues"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "build": "turbo run build",
@@ -25,6 +25,7 @@
     "prettier": "turbo run prettier",
     "prettier:fix": "turbo run prettier:fix",
     "test": "turbo run test",
+    "manifest:check": "pnpm --filter plugin/api manifest:check",
     "mcp:inspect": "turbo run mcp:inspect",
     "commitlint": "commitlint --edit",
     "prepare": "if [ \"$CI\" != \"true\" ]; then husky; else echo \"Skipping husky in CI\"; fi"

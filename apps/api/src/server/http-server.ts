@@ -5,6 +5,7 @@
  *   1. Disable x-powered-by
  *   2. Set app.locals
  *   3. express.json() parser
+ *   3b. `beforeHelmet` routers (the Talqui plugin routes: manifest, icon, widget iframe)
  *   4. helmet() + cors()
  *   5. Context injection (req.context = {})
  *   6. Health endpoints
@@ -29,6 +30,8 @@ export interface IHttpServerConfig {
   locals?: Record<string, unknown>;
   jsonOptions?: { type?: string | string[]; limit?: string | number };
   extraMiddlewares?: RequestHandler[];
+  /** Mounted before helmet(): routes that other origins must be able to load or embed. */
+  beforeHelmet?: RequestHandler[];
 }
 
 export class HttpServer {
@@ -58,6 +61,10 @@ export class HttpServer {
     const jsonType = config.jsonOptions?.type ?? ['application/json', 'application/json-rpc'];
     const jsonLimit = config.jsonOptions?.limit;
     app.use(express.json({ type: jsonType, ...(jsonLimit ? { limit: jsonLimit } : {}) }));
+
+    for (const mw of config.beforeHelmet ?? []) {
+      app.use(mw);
+    }
 
     app.use(helmet());
     app.use(cors());

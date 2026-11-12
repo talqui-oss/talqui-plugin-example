@@ -55,7 +55,11 @@ export class ToolsRouter {
       try {
         return await wrappedHandler(props);
       } catch (error) {
-        console.error('[mcp] Tool handler error', { toolName, error });
+        console.error('[mcp] Tool handler error', {
+          toolName,
+          name: (error as Error)?.name,
+          message: (error as Error)?.message,
+        });
         const handledError = this.errorHandler.catchError(error);
         return {
           content: [{ type: 'text' as const, text: handledError.message }],

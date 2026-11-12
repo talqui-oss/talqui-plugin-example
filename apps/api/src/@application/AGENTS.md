@@ -51,7 +51,7 @@ A single plugin API can work with multiple external APIs (providers) through a u
 
 1. **Abstract Service**: E.g., `IIceCreamStockService` defines the contract.
 2. **Implementations**: E.g., `InMemoryIceCreamStockService` implements the interface against an adapter.
-3. **Factory**: Reads `PLUGIN_URN` or the connection settings and creates the correct service instance.
+3. **Factory**: Reads an env var of your own (never `PLUGIN_URN`, which is the identity Talqui assigns at registration) or the connection settings and creates the correct service instance.
 
 The boilerplate ships only with the `InMemory` provider so it runs out of the box — replace it with your own.
 

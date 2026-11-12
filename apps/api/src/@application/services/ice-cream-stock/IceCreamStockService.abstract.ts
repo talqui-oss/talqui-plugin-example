@@ -16,7 +16,7 @@
  *      the data is coming from an HTTP API, a database, an in-memory store
  *      or a marketplace SDK.
  *   2. The factory (`./IceCreamStockService.factory.ts`) chooses the right
- *      implementation at runtime, typically based on `PLUGIN_URN` or on
+ *      implementation at runtime, typically based on an env var of your own or on
  *      settings persisted in the plugin connection.
  *   3. Adding a new provider means implementing this contract once and
  *      registering it in the factory — no existing code changes.

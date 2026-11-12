@@ -1,39 +1,38 @@
-# Use a smaller base image
+# Build from the REPOSITORY ROOT (the workspace lockfile and the widget live there):
+#
+#   docker build -f apps/api/Dockerfile -t my-talqui-plugin .
+#   docker run -p 9050:9050 --env-file apps/api/.env my-talqui-plugin
+#
+# The image holds the API and the widget build it serves under /widget/.
 FROM node:24-alpine AS builder
 
-# Set working directory
+# Skips the husky git hooks of the root `prepare` script.
+ENV CI=true
 WORKDIR /app
 
-# Copy only the essential files first for dependency installation
-COPY package.json ./
-
-# Install git, pnpm, and husky globally
-RUN apk add --no-cache git
-
-# Install pnpm globally
-RUN corepack enable && corepack prepare pnpm@9 --activate
-
-# Install dependencies
-RUN pnpm install
+# pnpm at the version pinned by `packageManager` in package.json.
+RUN corepack enable
 
 COPY . .
+RUN pnpm install --frozen-lockfile
+RUN pnpm --filter plugin/api --filter plugin/widget build
+# Production dependencies of the API only, without workspace symlinks.
+RUN pnpm --filter plugin/api deploy --prod --legacy /out
 
-RUN pnpm run build && pnpm prune --prod
-
-# Use a minimal runtime image to reduce size
 FROM node:24-alpine
 
 ENV NODE_ENV=production
+ENV PORT=9050
 
-WORKDIR /app
+# Same layout as the repository: the API looks for the widget at ../widget/dist.
+WORKDIR /app/apps/api
 
-# Copy only the built node_modules and application files to reduce final size and speed up startup
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/package.json ./package.json
-COPY --from=builder /app/dist ./dist
+COPY --from=builder /out/node_modules ./node_modules
+COPY --from=builder /out/package.json ./package.json
+COPY --from=builder /app/apps/api/dist ./dist
+COPY --from=builder /app/apps/api/public ./public
+COPY --from=builder /app/apps/widget/dist ../widget/dist
 
-# Expose port
-EXPOSE 8000
+EXPOSE 9050
 
-# Start the application with increased speed and reduced startup time
-CMD ["node", "--enable-source-maps", "--optimize_for_size", "--max_old_space_size=256", "./dist/bootstrap.js"]
+CMD ["node", "--enable-source-maps", "./dist/index.js"]

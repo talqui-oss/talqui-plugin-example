@@ -1,13 +1,14 @@
 /**
  * Plugin Controller — Talqui RTM bridge
  *
- * Maintains the SocketIO+REST connection with the Talqui Core RTM channel.
- * Talqui hands customers a set of credentials (`PLUGIN_ID`, `PLUGIN_TOKEN`,
- * `PLUGIN_URN`, `RTM_API_ADDRESS`, `REST_API_ADDRESS`) at subscription time;
- * once they are present in the environment, `index.ts` calls `Plugin.init()`
- * and this module:
+ * Maintains the SocketIO + REST connection with the Talqui platform. It starts
+ * only after the plugin is registered (see `hasPlatformCredential` in
+ * `@/@infra/adapters/talquiAuthorization`); `index.ts` then calls
+ * `Plugin.init()` and this module:
  *
- *   - opens a WebSocket to the RTM endpoint (Basic-Plugin auth header),
+ *   - opens a WebSocket to the RTM endpoint; the handshake credential is a
+ *     callback, so every (re)connection sends the current access token (it
+ *     lives 1 hour),
  *   - periodically polls `/services/plugin/<PLUGIN_ID>/connections/` to keep
  *     a tenantID → connection map up to date,
  *   - emits `plugin:connect:tenants` / `plugin:disconnect:tenants` events so
@@ -18,14 +19,16 @@
  * Use `Plugin.getConnection({ tenantID })` from anywhere in the application
  * to read the active settings for a given tenant.
  *
- * If you do not need the RTM bridge yet (e.g. local dev), leave the env vars
- * empty and `index.ts` will skip `Plugin.init()`.
+ * Log hygiene: never log a raw error here. Axios and socket errors carry the
+ * credential; use `describeError`.
  */
 import socketio, { Socket } from 'socket.io-client';
 import { EventEmitter } from 'events';
 import axios, { Axios } from 'axios';
 
 import { uuid } from '@/utils/uuid';
+import { describeError } from '@/utils/describeError';
+import { talquiAuthorization, withTalquiAuthorization } from '@/@infra/adapters/talquiAuthorization';
 import { IPluginConnection, IPluginConnectionsResponse } from './@types/plugin-manager.types';
 
 class Plugin extends EventEmitter {
@@ -35,13 +38,11 @@ class Plugin extends EventEmitter {
   private connections: Record<string, IPluginConnection> = {};
   private poolingIntervalMs: number = 60000;
   private scanInterval: NodeJS.Timeout | null = null;
-  private token: string;
 
   constructor() {
     super();
 
     this.poolingIntervalMs = Number(process?.env?.POOLING_INTERVAL || 60000);
-    this.token = `Plugin ${Buffer.from(process.env.PLUGIN_ID + ':' + process.env.PLUGIN_TOKEN, 'utf8').toString('base64')}`;
   }
 
   /**
@@ -59,22 +60,29 @@ class Plugin extends EventEmitter {
       reconnectionDelay: 5000,
       reconnectionDelayMax: 10000,
       randomizationFactor: 0.75,
-      auth: {
-        Authorization: this.token,
+      // A function, not a value: every (re)connection sends the current credential.
+      auth: (cb) => {
+        talquiAuthorization()
+          .then((Authorization) => cb({ Authorization }))
+          .catch((err) => {
+            console.error('[plugin] RtmAuthorizationFailed', { message: err?.message });
+            cb({});
+          });
       },
     });
 
-    this.REST_API = axios.create({
-      baseURL: process.env.REST_API_ADDRESS,
-      timeout: 15000,
-      headers: {
-        Authorization: this.token,
-        'Content-Type': 'application/json',
-      },
-    });
+    // `Authorization` is set per request, and a 401 triggers one token refresh + retry.
+    this.REST_API = withTalquiAuthorization(
+      axios.create({
+        baseURL: process.env.REST_API_ADDRESS,
+        timeout: 15000,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    );
 
     this.RTM_API.on('connect_error', (err) => {
-      console.warn('[plugin] RtmConnectError', err);
+      const { name, message } = describeError(err);
+      console.warn('[plugin] RtmConnectError', { name, message });
     });
 
     this.bindEvents();
@@ -119,6 +127,7 @@ class Plugin extends EventEmitter {
     });
 
     this.RTM_API.onAny((eventName, payload) => {
+      console.log('[plugin] RtmEventReceived', { event: eventName, tenantID: payload?.tenantID ?? null });
       this.emit(eventName, payload);
     });
   }
@@ -133,7 +142,8 @@ class Plugin extends EventEmitter {
         connections: data?.data?.pluginConnections ?? [],
       });
     } catch (error) {
-      console.error('[plugin] PluginsAgentError', error);
+      const { name, message, status } = describeError(error);
+      console.error('[plugin] PluginsAgentError', { name, message, status });
     }
   }
 
@@ -170,6 +180,9 @@ class Plugin extends EventEmitter {
       pluginURN: process.env.PLUGIN_URN,
     });
 
+    if (connectedTenantIDs.join() !== this.connectedTenants.join()) {
+      console.log('[plugin] PluginConnectionsSynced', { tenantIDs: connectedTenantIDs });
+    }
     this.connectedTenants = connectedTenantIDs;
   }
 

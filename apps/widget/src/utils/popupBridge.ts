@@ -67,8 +67,9 @@ export function openPopup(options: {
   size?: 'small' | 'medium' | 'large';
 }): void {
   const { operation, refID, title = '', widgetID, size = 'medium' } = options;
-  const path = refID ? `/popup/${operation}/${encodeURIComponent(refID)}` : `/popup/${operation}`;
-  const url = `${window.location.origin}${path}`;
+  const path = refID ? `popup/${operation}/${encodeURIComponent(refID)}` : `popup/${operation}`;
+  // BASE_URL is the path this app is served under (`/widget/`, see vite.config.ts).
+  const url = `${window.location.origin}${import.meta.env.BASE_URL}${path}`;
 
   sendToParent('modal:show', { url, title, size }, widgetID);
 }

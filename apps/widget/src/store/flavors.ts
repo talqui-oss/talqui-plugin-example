@@ -36,7 +36,7 @@ export const useFlavorsStore = defineStore('flavors', {
         const { data } = await axios.post<{ flavors: IFlavor[] }>(
           `${API_ADDRESS}/flavors/search`,
           { field: 'name', value: '' },
-          { headers: { Authorization: `Bearer ${settings.session?.token ?? ''}` } }
+          { headers: { Authorization: `Bearer ${settings.token}` } }
         );
         this.flavors = data.flavors;
       } catch (err) {

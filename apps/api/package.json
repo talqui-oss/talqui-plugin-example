@@ -14,10 +14,11 @@
     "build": "tsc -p tsconfig.json && tsc-alias -p tsconfig.json",
     "commitlint": "commitlint --edit",
     "test": "jest --coverage --no-cache --detectOpenHandles --silent --runInBand --passWithNoTests",
+    "manifest:check": "tsx --tsconfig tsconfig.json src/scripts/manifest-check.ts",
     "mcp:inspect": "npx @modelcontextprotocol/inspector --config mcp.json"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "repository": {
     "type": "git",

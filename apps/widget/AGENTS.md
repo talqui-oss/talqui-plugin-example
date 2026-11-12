@@ -22,7 +22,7 @@ sequenceDiagram
     W->>P: widget:height  (size my iframe)
     W->>P: widget:acquire-session  ← "which conversation is open?"
     P->>W: widget:session  ← the answer (session data)
-    Note over W: store session → call the Plugin API scoped to it
+    Note over W: store session → call the Plugin API with the p-token
 ```
 
 **Every conversation click re-renders the widget from scratch.** It has no memory of the
@@ -30,7 +30,11 @@ previous chat, so on each render it re-runs the dialogue above to (re)discover t
 session. The channel is opened from `App.vue`'s `mounted()` hook (`listenToParent(...)`),
 and closed in `beforeUnmount()`.
 
-For standalone dev, `src/dev/mockParent.ts` plays the parent side of the dialogue (DEV-only).
+The operator's token is **not** part of the dialogue: the host opens the iframe as `<widget url>?tenantID=&sessionID=&widgetID=&p-token=<token>`. `src/store/settings.ts` reads `p-token` at module load and every API call sends it as `Authorization: Bearer`. The Plugin API validates it with Talqui and refuses calls without a valid one.
+
+The app is built with `base: '/widget/'` (`vite.config.ts`) and served by the Plugin API under that path, so in production the API is same-origin (`VITE_PLUGIN_API_ADDRESS=/v1`). Use `import.meta.env.BASE_URL` for anything that builds a URL to this app (router history, popup URLs).
+
+For standalone dev, `src/dev/mockParent.ts` plays the parent side of the dialogue (DEV-only); the dev server is at `http://localhost:9060/widget/`, and the local API needs `WIDGET_AUTH_DISABLED="true"` (dev only) because the mock has no real operator token.
 
 ---
 
@@ -46,7 +50,7 @@ src/
 ├── lib/utils.ts         # cn() Tailwind class merge (shadcn)
 ├── router/              # Vue Router (/flavors, /stock, /popup/order/:flavorID)
 ├── store/               # -> READ src/store/AGENTS.md
-│   ├── settings.ts      # host context (widgetID, session)
+│   ├── settings.ts      # host context (widgetID, session, p-token, resolved operator)
 │   ├── flavors.ts       # flavors catalog (POST /flavors/search)
 │   └── stock.ts         # stock levels (POST /stock/list)
 ├── types/iceCream.ts    # API domain types (IFlavor, IStockItem, IOrder)
@@ -79,7 +83,7 @@ App components/views use the **Options API** (`data`, `computed`, `methods`). Th
 This app is a public quickstart. Do **not** reintroduce `@talqui-chat/*` packages, private registries, or `github:` deps. The host dialogue lives in `src/utils/pluginBridge.ts` (plain functions) — edit it freely.
 
 ### 4. Data flow — plain axios, no HTTP client
-There is no HTTP abstraction. Call `axios` directly inside a Pinia store action (or, for an isolated popup, a component method) — read the token from the settings store (`session.token`) and use `VITE_PLUGIN_API_ADDRESS` as the base URL. The stores `flavors.ts` / `stock.ts` are working examples; `PopupOrderView.vue` shows the in-component variant. See [`src/store/AGENTS.md`](src/store/AGENTS.md).
+There is no HTTP abstraction. Call `axios` directly inside a Pinia store action (or, for an isolated popup, a component method) — read the token from the settings store (`settings.token`, the `p-token` of the iframe URL) and use `VITE_PLUGIN_API_ADDRESS` as the base URL. The stores `flavors.ts` / `stock.ts` are working examples; `PopupOrderView.vue` shows the in-component variant. See [`src/store/AGENTS.md`](src/store/AGENTS.md).
 
 ### 5. Popups (`modal:show`)
 A view can ask the host to open a **second, modal iframe** over the conversation — used here for the order form. The flavors list calls `openPopup(...)` (`src/utils/popupBridge.ts`), which sends `modal:show` with a URL pointing at this app's `/popup/order/:flavorID` route. The popup is a bare frame (no sidebar shell, no dialogue) that reads its context from URL query params, calls the API, and closes itself with `closePopup(...)`. `App.vue` renders popup routes without the shell.

@@ -121,7 +121,7 @@ export class InvalidProviderError extends ValidationError {
   public readonly statusCode = 400;
 
   constructor({ message }: CategoryErrorProps = {}) {
-    super(message || 'Invalid or unsupported provider (check PLUGIN_URN).');
+    super(message || 'Invalid or unsupported provider.');
   }
 }
 
@@ -162,6 +162,16 @@ export class StockNotFoundError extends ValidationError {
 
   constructor({ message }: CategoryErrorProps = {}) {
     super(message || 'Stock item not found.');
+  }
+}
+
+// 404 - Talqui invoked a chatbot block / workflow step (or a version of it) this plugin does not serve
+export class CapabilityNotFoundError extends ValidationError {
+  public readonly errorCode = 1106;
+  public readonly statusCode = 404;
+
+  constructor({ message }: CategoryErrorProps = {}) {
+    super(message || 'Capability not found.');
   }
 }
 

@@ -13,6 +13,11 @@
 
     <!-- App shell -->
     <div v-else class="flex h-full flex-col overflow-hidden">
+      <!-- Operator the Plugin API resolved from the p-token (proof the call is authenticated) -->
+      <div v-if="operatorEmail" class="shrink-0 truncate border-b border-border px-3 py-1 text-xs text-muted-foreground">
+        Operador: {{ operatorEmail }}
+      </div>
+
       <!-- Routed view -->
       <div class="relative flex-1 overflow-y-auto">
         <router-view />
@@ -69,7 +74,7 @@ export default defineComponent({
   data() {
     return {
       // Popup frames render bare (no nav, no dialogue). Fixed for the frame's lifetime.
-      isPopup: window.location.pathname.startsWith('/popup'),
+      isPopup: window.location.pathname.startsWith(`${import.meta.env.BASE_URL}popup`),
       // Cleanup handle for the parent-message listener (non-reactive by nature).
       stopListening: null as null | (() => void),
       // markRaw: icon components are static, keep them out of Vue's reactivity system.
@@ -81,7 +86,7 @@ export default defineComponent({
   },
 
   computed: {
-    ...mapState(useSettingsStore, ['getLoading']),
+    ...mapState(useSettingsStore, ['getLoading', 'operatorEmail']),
 
     isLoading(): boolean {
       return this.getLoading;
@@ -99,6 +104,8 @@ export default defineComponent({
         this.setWidgetID(widgetID);
         // We now have our identity → reveal the UI.
         this.setLoading(false);
+        // Ask the Plugin API who we are talking as.
+        this.fetchOperator();
         // Tell the host how tall to render us.
         emitWidgetHeight(widgetID, 550);
         // Ask the host which conversation is open right now.
@@ -117,7 +124,7 @@ export default defineComponent({
   },
 
   methods: {
-    ...mapActions(useSettingsStore, ['setWidgetID', 'setSession', 'setLoading']),
+    ...mapActions(useSettingsStore, ['setWidgetID', 'setSession', 'setLoading', 'fetchOperator']),
   },
 });
 </script>

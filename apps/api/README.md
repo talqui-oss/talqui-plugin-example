@@ -21,6 +21,8 @@
   - [Clean architecture layers](#clean-architecture-layers)
   - [Request flow — HTTP](#request-flow--http)
   - [Request flow — MCP](#request-flow--mcp)
+  - [Talqui plugin routes](#talqui-plugin-routes)
+  - [Authenticating to Talqui](#authenticating-to-talqui)
   - [Plugin Controller (Talqui RTM)](#plugin-controller-talqui-rtm)
 - [Prerequisites](#prerequisites)
 - [Quick start](#quick-start)
@@ -36,13 +38,14 @@
   - [Adding a new HTTP route](#adding-a-new-http-route)
   - [Adding a new MCP tool](#adding-a-new-mcp-tool)
   - [Writing a real provider adapter](#writing-a-real-provider-adapter)
-  - [Adding HTTP authentication](#adding-http-authentication)
+  - [Adding a workflow step or chatbot block](#adding-a-workflow-step-or-chatbot-block)
+  - [Who may call what](#who-may-call-what)
 - [Folder structure](#folder-structure)
 - [Conventions and code style](#conventions-and-code-style)
 - [Error handling](#error-handling)
 - [Logging](#logging)
 - [Deployment](#deployment)
-- [Submitting to Talqui homologation](#submitting-to-talqui-homologation)
+- [Registering the plugin](#registering-the-plugin)
 - [Troubleshooting](#troubleshooting)
 - [License](#license)
 
@@ -50,11 +53,12 @@
 
 ## Overview
 
-This package is the only application in the [Talqui Plugin Boilerplate](../../README.md) monorepo. It is a standalone Node.js / TypeScript backend that exposes:
+This package is the backend application of the [Talqui Plugin Boilerplate](../../README.md) monorepo. It is a standalone Node.js / TypeScript backend that exposes:
 
 - **REST endpoints** under `/v1/*` for direct integration calls.
-- **An MCP (Model Context Protocol) endpoint** at `POST /mcp` for the Talqui virtual AI agent and any other MCP-compatible client.
-- **An optional SocketIO + REST bridge** to the **Talqui Core RTM channel** for plugin registration.
+- **An MCP (Model Context Protocol) endpoint** at `POST /mcp` for the Talqui AI agent, copilot and public MCP gateway, declared in the manifest and guarded by the same invoke token as the capabilities.
+- **The Talqui plugin routes**: the discovery manifest (`/.well-known/talqui-plugin`) Talqui reads to register the plugin, and the guarded capability routes (`/.talqui/...`) Workflows and the chatbot invoke.
+- **A SocketIO + REST bridge** to the Talqui platform, authenticated as the plugin's OAuth client, started once the plugin is registered.
 
 It ships with a complete **Ice Cream Shop demo** so you can run it the moment you clone the repo and see exactly how to wire your own domain in afterwards.
 
@@ -65,7 +69,10 @@ It ships with a complete **Ice Cream Shop demo** so you can run it the moment yo
 - ✅ Clean-architecture skeleton (entities · use cases · abstract services · adapters · controllers)
 - ✅ Zod validation on every controller and tool input
 - ✅ Hierarchical domain errors (`AccessError` · `ValidationError` · `InfrastructureError`)
-- ✅ Optional Talqui Core RTM registration via the Plugin Controller
+- ✅ Discovery manifest, one demo workflow step + chatbot block, and a fail-closed guard for their invokes
+- ✅ OAuth `client_credentials` towards Talqui (cached token, renewal, one retry on 401), nothing secret in the logs
+- ✅ Operator authentication on the routes the widget calls
+- ✅ Real-time events from your tenant via the Plugin Controller
 - ✅ `tsx watch` dev server with hot reload — no nodemon, no docker, no Redis, no Mongo, no AWS SSM
 - ✅ Zero internal Talqui dependencies — `pnpm install` resolves entirely against the public npm registry
 
@@ -146,18 +153,50 @@ MCP client ──POST /mcp──> StreamableHTTPServerTransport (stateless, one 
 
 The MCP and HTTP entrypoints **share the same use cases**. A bug fix in `FlavorSearchUseCase` reaches both clients automatically.
 
+### Talqui plugin routes
+
+Mounted by [`src/@infra/plugin/router.ts`](src/@infra/plugin/router.ts), **before `helmet()`** so that the Talqui Web App (another origin) can load the icon and embed the widget:
+
+| Method | Path | Caller | Notes |
+|---|---|---|---|
+| `GET` | `/.well-known/talqui-plugin` | Talqui (registration, "Sync") | The manifest, `application/talqui-plugin+json`, with `ETag`. Built from [`src/plugin.config.ts`](src/plugin.config.ts) and `capabilities/`. `plugin.urn` is `PLUGIN_URN` when set |
+| `GET` | `/.talqui/assets/icon.svg` | Operator's browser | `public/icon.svg`, with `Cross-Origin-Resource-Policy: cross-origin` |
+| `POST` | `/.talqui/install-hooks/pre` | Talqui (registration) | Example install hook. Unauthenticated by nature (it runs before you have credentials). Must stay on the manifest's origin |
+| `POST` | `/.talqui/workflow-steps/:id/execute` | Talqui Workflows | Guarded |
+| `POST` | `/.talqui/chatbot-blocks/:id/execute` | Talqui chatbot | Guarded |
+| `POST` | `/mcp` | Talqui AI agent / copilot, public MCP gateway | Guarded. Declared as `mcp: { path: '/mcp' }` in `plugin.config.ts`; mounted by `src/server/mcp-server.ts` |
+| `GET` | `/widget/*` | Operator's browser | The `apps/widget` build, when it exists |
+
+An invoke is `{ version, tenantID, inputs, context }` and the answer is `{ output, variables? }`, where `output` is one of the capability's declared outputs and `variables` are strings written to `session.*` / `contact.*`.
+
+**The invoke guard** ([`src/@infra/plugin/invoke-guard.ts`](src/@infra/plugin/invoke-guard.ts)) is security code kept in one file, shared by the capability routes and `POST /mcp`. Talqui calls either with a short-lived token issued for *this* plugin; the guard asks the Talqui auth service about it (introspection, authenticated with your client) and accepts only: an active token, from an allowed caller, whose audience is your `PLUGIN_URN`, for your tenant, with no other tenant in the body. The allowed callers differ per surface: Talqui Workflows and the Talqui chatbot for capabilities; the Talqui AI (`urn:talqui:agents:0`) and the public MCP gateway (`urn:talqui:services-ai:0`) for MCP. A capability refusal is 401 or 403 (502/503 when the auth service cannot be reached; still refused). On `POST /mcp` every refusal is a JSON-RPC 401 with `WWW-Authenticate: Bearer`, including a `tools/call` whose `arguments.tenantID` is not your tenant; `GET /mcp` stays 405 and `OPTIONS` stays open for CORS. An active introspection answer is kept in memory for up to 60 seconds (never past the token's expiry), so repeated invokes with the same token cost one call to the auth service; the caller, audience and tenant checks still run on every request, and refusals are never cached. The cache is per process: a token revoked at Talqui keeps working on an instance for up to 60 seconds. It mirrors the rules of Talqui's internal plugin SDK and MCP server package; the file header names the versions. Do not loosen it.
+
+The manifest schema in [`src/@infra/plugin/manifest.ts`](src/@infra/plugin/manifest.ts) is likewise a local copy. `pnpm manifest:check [url]` validates a served manifest against it.
+
+### Authenticating to Talqui
+
+[`src/@infra/adapters/talquiAuthorization.ts`](src/@infra/adapters/talquiAuthorization.ts) is the one place that knows the plugin's credential:
+
+- `POST ${AUTH_URL}/api/auth/oauth2/token` with HTTP Basic (`AUTH_CLIENT_ID:AUTH_CLIENT_SECRET`) and `grant_type=client_credentials` returns an opaque access token valid for 1 hour.
+- The token is cached in memory, renewed 5 minutes before it expires, and concurrent callers share one request.
+- `withTalquiAuthorization(axiosInstance)` adds `Authorization: Bearer <token>` to every request and, on a 401, fetches a new token and retries **once**.
+- `hasPlatformCredential()` tells "not registered" (nothing set) from "registered", and throws on a partial set.
+
+To call the Talqui API from your own code, wrap an axios instance the same way the Plugin Controller does.
+
 ### Plugin Controller (Talqui RTM)
 
-When `PLUGIN_ID` and `RTM_API_ADDRESS` are set, [`src/@infra/plugin-controller/index.ts`](src/@infra/plugin-controller/index.ts) opens a SocketIO connection to the **Talqui Core RTM** channel using the credentials Talqui provides when you sign your plugin up.
+Once the plugin is registered, [`src/@infra/plugin-controller/index.ts`](src/@infra/plugin-controller/index.ts) opens a SocketIO connection to the Talqui RTM endpoint.
 
 The Plugin Controller:
 
-- Authenticates as a plugin (`Authorization: Plugin <base64(pluginID:pluginToken)>`).
+- Sends the plugin's access token in the socket handshake through a callback, so every reconnection uses a fresh token.
 - Polls `/services/plugin/<PLUGIN_ID>/connections/` periodically (configurable via `POOLING_INTERVAL`).
-- Emits `plugin:connect:tenants` / `plugin:disconnect:tenants` events to keep the Talqui Core in sync with which tenants are using your plugin.
-- Exposes `Plugin.getConnection({ tenantID })` so your own code can look up the active connection settings for a tenant.
+- Emits `plugin:connect:tenants` / `plugin:disconnect:tenants` so Talqui knows which tenants this instance serves (for a self-registered plugin: your own tenant).
+- Re-emits every inbound event: subscribe with `Plugin.on('<event>', handler)`. Each one is logged as `RtmEventReceived`.
+- Exposes `Plugin.getConnection({ tenantID })` so your own code can look up the connection settings of a tenant.
 
-If you do not need the RTM bridge yet (e.g. while developing locally), leave the env vars empty and the API will log a warning and skip the connection. The HTTP and MCP surfaces still work.
+Before registration nothing is opened: the API logs `PluginNotRegistered` once and serves the manifest, the demo routes and MCP.
 
 ## Prerequisites
 
@@ -181,12 +220,16 @@ That's it. The server is now listening on `http://localhost:9050`.
 # Heartbeat
 curl http://localhost:9050/
 
-# Demo HTTP routes
+# Demo HTTP routes (need WIDGET_AUTH_DISABLED="true" in .env: local development only)
 curl -X POST http://localhost:9050/v1/flavors/search \
   -H 'content-type: application/json' \
   -d '{"field":"name","value":"choc"}'
 
-# MCP tool catalog
+# The discovery manifest Talqui reads at registration
+curl http://localhost:9050/.well-known/talqui-plugin
+pnpm manifest:check
+
+# MCP tool catalog (needs MCP_AUTH_DISABLED="true" in .env: local development only)
 curl -X POST http://localhost:9050/mcp \
   -H 'content-type: application/json' \
   -H 'accept: application/json, text/event-stream' \
@@ -196,20 +239,25 @@ curl -X POST http://localhost:9050/mcp \
 
 ## Environment configuration
 
-`apps/api/.env` is loaded at startup via `dotenv/config` (see `src/index.ts:1`). All variables are optional — if a credential is missing, the API logs a warning and continues running without that capability.
+`apps/api/.env` is loaded at startup via `dotenv/config`. With **no credential** set the API runs unregistered. The five registration variables are **all or nothing**: a partial set stops the boot with a message naming what is missing.
 
-| Variable | Purpose | Required? | Default |
-|---|---|---|---|
-| `NODE_ENV` | Runtime mode | optional | `development` |
-| `PORT` | HTTP port for the Express + MCP server | optional | `9050` |
-| `RTM_API_ADDRESS` | SocketIO endpoint of the Talqui Core RTM | required for RTM | — |
-| `REST_API_ADDRESS` | REST endpoint of the Talqui Core | required for RTM | — |
-| `PLUGIN_ID` | Plugin identifier provided by Talqui | required for RTM | — |
-| `PLUGIN_TOKEN` | Plugin secret provided by Talqui | required for RTM | — |
-| `PLUGIN_URN` | URN used to dispatch the right provider in the factory | required for RTM | — |
-| `POOLING_INTERVAL` | Tenant-connection refresh interval (ms) | optional | `60000` |
+| Variable | Purpose | Default |
+|---|---|---|
+| `NODE_ENV` | Runtime mode | `development` |
+| `PORT` | HTTP port | `9050` in `.env.example` |
+| `PUBLIC_URL` | Public https origin of this API. Becomes the widget address in the manifest (`<PUBLIC_URL>/widget/`). Empty = no widget declared | — |
+| `REST_API_ADDRESS` | Talqui core REST API. Required once registered | `https://api.talqui.chat` |
+| `RTM_API_ADDRESS` | Talqui RTM socket. Required once registered | `https://message-socket.talqui.chat` |
+| `PLUGIN_ID` | Registration block: the plugin's ID | — |
+| `PLUGIN_URN` | Registration block: the identity Talqui assigned, `urn:talqui:<slug>:<major>:<tenantID>`. Served in the manifest and checked on every invoke. It is **not** a provider switch | — |
+| `AUTH_URL` | Registration block: the Talqui auth service | — |
+| `AUTH_CLIENT_ID` / `AUTH_CLIENT_SECRET` | Registration block: your plugin's OAuth client. The secret is shown once | — |
+| `POOLING_INTERVAL` | Tenant-connection refresh interval (ms) | `60000` |
+| `MCP_AUTH_DISABLED` | **Local development only.** `true` opens `POST /mcp` to anyone (MCP Inspector, curl). Refused at boot in production or on a registered plugin | off |
+| `WIDGET_AUTH_DISABLED` | **Local development only.** `true` opens the `/v1` routes to anyone. Refused at boot in production or on a registered plugin | off |
+| `PLUGIN_TOKEN` | **Legacy plugins only.** When set, the API sends the old `Plugin` credential instead of the OAuth token | — |
 
-> ⚠️ **Never commit `.env`**. The `.gitignore` already excludes it; double-check before opening a PR.
+> ⚠️ **Never commit `.env`**. The `.gitignore` already excludes it. The API never logs the secret or a token; keep it that way in your own code (see [Logging](#logging)).
 
 ## Development workflow
 
@@ -242,7 +290,7 @@ What to do in the inspector:
 3. Call each tool with realistic arguments and verify the responses match what your business expects.
 4. Repeat for any new tool you add.
 
-**Always run the inspector before sending your endpoint to Talqui.** The homologation team will perform the same tool-by-tool validation, and any tool that fails their checks blocks the plugin from being released.
+`POST /mcp` is **closed by default** (401 until the plugin is registered, and then only Talqui's AI callers get in). To use the inspector or `curl` locally, set `MCP_AUTH_DISABLED="true"` in `apps/api/.env`. **Local development only:** the API prints a `McpAuthDisabled` warning at boot and refuses to boot with it in production or on a registered plugin. How the tools reach the Talqui AI (manifest `mcp.path`, "Sync", platform flag) is in the [root README](../../README.md#mcp-tools-for-the-talqui-ai).
 
 ### Production build
 
@@ -277,7 +325,10 @@ All routes return JSON. Errors follow a consistent envelope:
 | `POST` | `/v1/flavors/read` | `{ flavorID }` | Reads a single flavor |
 | `POST` | `/v1/stock/list` | `{ flavorID?, limit? }` | Lists stock items, optionally filtered |
 | `POST` | `/v1/orders/create` | `{ customerName, items: [{ flavorID, scoops }] }` | Creates an order (kept in memory until the process restarts) |
+| `GET`  | `/v1/me` | — | The operator resolved from the `Authorization` header |
 | `GET`  | `/v1/healthcheck` | — | Provider health (always `true` for the demo adapter) |
+
+Every `/v1` route except `/v1/healthcheck` requires an operator token (see [Who may call what](#who-may-call-what)) and is **closed by default**: an unregistered plugin answers 401. To try the demo routes with `curl` or the standalone widget on your machine, set `WIDGET_AUTH_DISABLED="true"` in `apps/api/.env`. **Local development only:** it opens those routes to anyone, the API prints a `WidgetAuthDisabled` warning at boot, and the boot fails if it is set with `NODE_ENV=production` or on a registered plugin.
 
 ## MCP tools reference (demo)
 
@@ -323,7 +374,9 @@ The route adapter takes care of `req.params`, `req.body`, `req.query`, `req.head
 2. Register it in `src/@infra/http/mcp/tools/index.ts` with `router.register('<tool_name>', [], { description, inputSchema, handler })`.
 3. Run `pnpm mcp:inspect` to confirm the tool appears and behaves correctly.
 
-The `[]` second argument is the middleware chain. The boilerplate ships without any middleware for simplicity; add your own when you need cross-cutting concerns like authentication, metrics, or tenant resolution.
+The `[]` second argument is a per-tool middleware chain for cross-cutting concerns (metrics, tenant resolution). Authentication is already done before any tool runs, by `requireMcpInvoke`.
+
+The Talqui AI reads tool names, descriptions and results: after adding or renaming a tool nothing needs a "Sync" (tools are listed live), but the plugin must have been synced once since `mcp` was declared.
 
 ### Writing a real provider adapter
 
@@ -333,26 +386,29 @@ The in-memory adapter (`src/@infra/adapters/ice-cream-stock/IceCreamStockAdapter
 2. Inject the HTTP/database client through the constructor.
 3. Map raw external payloads into your domain entities (use the `from(...)` factory on each entity).
 4. Wire the new adapter through a new service implementation (`<Provider>IceCreamStockService extends IIceCreamStockService`).
-5. Register the new implementation in the factory's `switch`, keyed by `PLUGIN_URN`.
+5. Register the new implementation in the factory's `switch`, keyed by an env var of your own or by the connection settings (not by `PLUGIN_URN`).
 
-### Adding HTTP authentication
+### Adding a workflow step or chatbot block
 
-This boilerplate ships **without** HTTP authentication middleware so the demo runs out of the box. For production, add one. A minimal example:
+1. Copy [`src/@infra/plugin/capabilities/StockCheck.capability.ts`](src/@infra/plugin/capabilities/StockCheck.capability.ts). Set a kebab-case `id`, the Zod `inputs` (with `.describe()`), the `outputs` (the branches the flow builder shows) and the `writes` (variables you set).
+2. Implement `execute(ctx)`: call a use case and return `{ output, variables? }`. Throwing answers an error to the flow.
+3. Add it to `chatbotBlocks` and/or `workflowSteps` in [`capabilities/index.ts`](src/@infra/plugin/capabilities/index.ts).
+4. Restart, run `pnpm manifest:check`, and press **"Sync"** on the plugin in Talqui.
 
-```ts
-// apps/api/src/@infra/http/express/middlewares/require-token.ts
-import { Request, Response, NextFunction } from 'express';
+Once a flow uses a capability, do not change its `id`, and do not change inputs or outputs incompatibly under the same `version`.
 
-export const requireToken = (req: Request, res: Response, next: NextFunction) => {
-  const token = req.headers.authorization?.replace(/^Bearer\s+/i, '');
-  if (!token || token !== process.env.PLUGIN_INCOMING_TOKEN) {
-    return res.status(401).json({ errors: [{ statusCode: 401, error: 'UnauthorizedError', error_code: 1003, message: 'Invalid token.' }] });
-  }
-  next();
-};
-```
+### Who may call what
 
-Wire it inside `HttpServer.init({ extraMiddlewares: [requireToken] })`. For MCP, add a middleware to the `ToolsRouter` chain in `src/@infra/http/mcp/tools/index.ts`.
+| Surface | Who is allowed | Enforced by |
+|---|---|---|
+| `/.talqui/*/execute` | Talqui Workflows and the Talqui chatbot, with an invoke token for this plugin and tenant | `src/@infra/plugin/invoke-guard.ts` |
+| `/v1/*` (widget routes) | An operator of your tenant. The widget sends the operator token it received from Talqui (`p-token`) as `Authorization: Bearer`; the API resolves it at `${REST_API_ADDRESS}/whoami` (answer cached in memory for up to 60 s) and checks the tenant on every request | `src/@infra/http/express/middlewares/operator-auth.middleware.ts` |
+| `/.well-known/talqui-plugin`, icon, health | Anyone (public by design) | — |
+| `POST /mcp` | The Talqui AI agent / copilot and the public MCP gateway, with an invoke token for this plugin and tenant | `requireMcpInvoke` in `src/@infra/plugin/invoke-guard.ts` |
+
+There is no implicit bypass: before registration the widget routes and `POST /mcp` answer 401 unless `WIDGET_AUTH_DISABLED="true"` / `MCP_AUTH_DISABLED="true"` is set (local development only).
+
+Apply `requireOperator` to every new route the widget calls (see `src/@infra/http/express/routes/index.ts`). The operator is then available to controllers as `request.context.operator`.
 
 ## Folder structure
 
@@ -367,10 +423,17 @@ apps/api/
 │   │   └── usecases/                       # One file per business action
 │   ├── @infra/                             # Infrastructure (frameworks, adapters)
 │   │   ├── adapters/                       # Real-world clients (HTTP, DB, in-memory…)
+│   │   │   └── talquiAuthorization.ts      # OAuth client token for the Talqui platform
 │   │   ├── controllers/                    # HTTP controllers (Zod validation here)
 │   │   ├── http/
 │   │   │   ├── express/routes/             # Express router definitions
+│   │   │   ├── express/middlewares/        # Operator auth for the widget routes
 │   │   │   └── mcp/tools/                  # MCP tool handlers
+│   │   ├── plugin/                         # Talqui plugin surface
+│   │   │   ├── manifest.ts                 # Manifest schema (local copy) + builder
+│   │   │   ├── invoke-guard.ts             # Who may invoke a capability (security)
+│   │   │   ├── router.ts                   # /.well-known, /.talqui/*, /widget
+│   │   │   └── capabilities/               # Workflow steps and chatbot blocks
 │   │   └── plugin-controller/              # SocketIO + REST bridge to Talqui RTM
 │   ├── server/                             # Inline HTTP + MCP framework
 │   │   ├── http-server.ts                  # Express factory + pipeline
@@ -381,8 +444,11 @@ apps/api/
 │   │   ├── error-middleware.ts             # catchError + notFound + contextInjection
 │   │   ├── responses.ts                    # responseOk / responseCreated helpers
 │   │   └── types.ts                        # IController, IHttpRequest, IHealthCheck…
+│   ├── scripts/manifest-check.ts           # pnpm manifest:check
 │   ├── utils/
+│   ├── plugin.config.ts                    # Plugin identity (slug, name, icon, widget)
 │   └── index.ts                            # Entry point
+├── public/icon.svg                         # Plugin icon served to Talqui
 ├── __tests__/                              # Jest test suite
 ├── mcp.json                                # MCP Inspector config (used by pnpm mcp:inspect)
 ├── .env.example                            # Template — copy to .env
@@ -416,32 +482,24 @@ Concrete domain errors live in [`src/@application/errors/errors.ts`](src/@applic
 
 The boilerplate intentionally has **no structured logger**. All logs go through `console.log` / `console.warn` / `console.error` with short bracketed prefixes (`[server]`, `[mcp]`, `[plugin]`) so they're easy to grep.
 
+**Never log a raw error object.** An axios error carries the request headers (your access token, or the client secret on a token request). Log `describeError(error)` from `src/utils/describeError.ts` instead, and never log request headers.
+
 If you need structured logging (Pino, Winston, OpenTelemetry…), swap it in at `src/index.ts` and in the affected `server/*` files. Keep the change localized — controllers and use cases should not import a logger directly.
 
 ## Deployment
 
-The repo ships with a minimal [`Dockerfile`](Dockerfile) that builds the app and runs `node dist/index.js`. A typical deployment flow:
+The [`Dockerfile`](Dockerfile) builds the API and the widget and runs `node dist/index.js` on port 9050. Build it **from the repository root** (the workspace lockfile lives there):
 
 ```bash
-docker build -t my-talqui-plugin .
+docker build -f apps/api/Dockerfile -t my-talqui-plugin .
 docker run -p 9050:9050 --env-file apps/api/.env my-talqui-plugin
 ```
 
-You can deploy it anywhere that runs Node 24+ containers — AWS ECS/Fargate, Google Cloud Run, Azure Container Apps, Fly.io, Railway, Render, a Kubernetes cluster, a plain VPS, etc. The only operational requirements are:
+You can deploy it anywhere that runs Node 24+ containers. Talqui must reach it at a public **https** address on port **443** with a **DNS name**: see [Hosting requirements](../../README.md#hosting-requirements).
 
-- A public HTTPS URL that Talqui can reach (TLS is required for production).
-- The env vars listed in the [Environment configuration](#environment-configuration) section.
+## Registering the plugin
 
-## Submitting to Talqui homologation
-
-1. Replace the demo domain with your real business logic.
-2. Validate every tool with `pnpm mcp:inspect` and every HTTP route with `curl` / Postman / Insomnia.
-3. Build a production image, deploy it to your infrastructure, and confirm the public URL is reachable over HTTPS.
-4. Contact the Talqui homologation team with:
-   - The public MCP endpoint URL (e.g. `https://my-plugin.example.com/mcp`).
-   - Any authentication credentials the plugin requires.
-   - A short description of every tool and route, including example inputs/outputs.
-5. The Talqui team validates every tool end-to-end against the procedure runner. Tools that pass become available inside the Talqui platform's procedure editor and to the virtual AI agent.
+The step-by-step guide, the tunnel setup for local tests, the failure reasons and the secret lifecycle are in the [root README](../../README.md#register-your-plugin).
 
 ## Troubleshooting
 
@@ -449,9 +507,17 @@ You can deploy it anywhere that runs Node 24+ containers — AWS ECS/Fargate, Go
 |---|---|---|
 | `EADDRINUSE :::9050` on startup | A previous run still holds the port | `lsof -ti :9050 \| xargs kill -9` then retry |
 | MCP returns `Not Acceptable: Client must accept both application/json and text/event-stream` | Missing `Accept` header on the MCP request | Add `accept: application/json, text/event-stream` |
-| `[server] PLUGIN_ID or RTM_API_ADDRESS not set — skipping Talqui RTM connection.` | Expected during local dev | Fill in the env vars when you're ready to integrate with Talqui |
+| `/v1/*` answers 401 before registration | Widget routes are closed by default | For local development set `WIDGET_AUTH_DISABLED="true"`; otherwise register the plugin |
+| `[server] PluginNotRegistered` | Expected before registration | Register the plugin and paste the credentials block |
+| `[server] Boot failed: Incomplete Talqui credentials, missing: …` | Part of the registration block is missing | Paste the whole block, or empty all five |
+| `Talqui token request failed (status 401)` in `RtmAuthorizationFailed` / `PluginsAgentError` | Wrong or rotated secret, or the plugin is disabled | Rotate the secret in Talqui, paste the new block, restart |
+| Workflows does not list your steps | The manifest served another URN when Talqui last read it | Restart with `PLUGIN_URN` set, then "Sync" |
+| Invoke answers 403 `CapabilityTenantRejected` / `CapabilityAudienceRejected` | `PLUGIN_URN` is not the one Talqui assigned | Paste the block again |
+| Widget shows ngrok's warning page, icon broken | ngrok free plan | Use a reserved domain or `cloudflared` |
 | TypeScript build fails on `@/*` imports in production | Forgot to run `tsc-alias` | The `build` script already chains it — make sure you run `pnpm build`, not raw `tsc` |
 | MCP Inspector cannot connect | API not running or wrong port | Start `pnpm dev` first, then `pnpm mcp:inspect` |
+| MCP Inspector / curl gets 401 on `/mcp` | The endpoint is closed by default | Local development: set `MCP_AUTH_DISABLED="true"` |
+| Your MCP tools do not appear to the Talqui AI | Not synced since `mcp` was declared, or the platform flag is off in your environment | "Sync" the plugin and check its MCP address on the plugin row; otherwise ask Talqui |
 
 ## License
 

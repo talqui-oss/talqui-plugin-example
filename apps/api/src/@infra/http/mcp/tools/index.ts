@@ -11,14 +11,10 @@
  *   3. Wraps the handler in centralized error handling (domain errors are
  *      serialized into a text response automatically).
  *
- * The empty array (`[]`) is the per-tool middleware chain. Add middlewares
- * here when you need cross-cutting behavior, e.g.:
- *
- *   const requireAuth = (_meta, _h, next) => async (props) => {
- *     if (!isAuthorized(props)) throw new UnauthorizedError();
- *     return next(props);
- *   };
- *   router.register('foo', [requireAuth], { ... });
+ * The empty array (`[]`) is the per-tool middleware chain, for cross-cutting
+ * behavior such as metrics. Authentication is not one of them: `POST /mcp` is
+ * guarded before any tool runs (`requireMcpInvoke` in
+ * `@/@infra/plugin/invoke-guard`).
  *
  * After adding or modifying a tool, run `pnpm mcp:inspect` to validate it.
  */

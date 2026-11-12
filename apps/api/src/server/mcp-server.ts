@@ -7,7 +7,7 @@
  *  - GET      /mcp  → 405 (MCP only supports POST in stateless mode)
  *  - POST/ALL /mcp  → main endpoint
  */
-import { Express } from 'express';
+import { Express, RequestHandler } from 'express';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 
@@ -17,6 +17,8 @@ export interface IMcpServerConfig {
   title: string;
   websiteUrl?: string;
   routePath?: string;
+  /** Runs before the MCP handler (authentication). */
+  auth?: RequestHandler;
 }
 
 export const registerMcpServer = (app: Express, config: IMcpServerConfig): McpServer => {
@@ -46,7 +48,7 @@ export const registerMcpServer = (app: Express, config: IMcpServerConfig): McpSe
     res.set('Allow', 'POST,OPTIONS').status(405).end();
   });
 
-  app.all(routePath, async (req, res) => {
+  app.all(routePath, ...(config.auth ? [config.auth] : []), async (req, res) => {
     try {
       const transport = new StreamableHTTPServerTransport({
         enableJsonResponse: true,
@@ -60,7 +62,7 @@ export const registerMcpServer = (app: Express, config: IMcpServerConfig): McpSe
       await server.connect(transport);
       await transport.handleRequest(req, res, req.body);
     } catch (error) {
-      console.error('[mcp] Request error', error);
+      console.error('[mcp] Request error', { name: (error as Error)?.name, message: (error as Error)?.message });
       return res.status(500).json({
         jsonrpc: '2.0',
         error: { code: -32000, message: 'Internal Server Error' },

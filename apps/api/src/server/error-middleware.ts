@@ -12,19 +12,13 @@ export const createCatchErrorMiddleware = (deps: ICatchErrorDeps): ErrorRequestH
 
       const serializedError: ISerializedError = deps.catchError(err);
 
-      if (deps.isDomainError(err)) {
-        if (serializedError.statusCode >= 500) {
-          console.error('[server] CatchError', { err, handledError: serializedError });
-        } else {
-          console.warn('[server] CatchError', { err: err.name, handledError: serializedError });
-        }
-      } else {
-        console.error('[server] CatchError', { err, handledError: serializedError });
-      }
+      // Never the raw error: an HTTP client error carries the request headers (credentials).
+      const log = serializedError.statusCode >= 500 ? console.error : console.warn;
+      log('[server] CatchError', { err: err.name, message: err.message, handledError: serializedError });
 
       res.status(serializedError.statusCode).json({ errors: [serializedError] });
     } catch (error) {
-      console.error('[server] CatchErrorMiddlewareFailed', { error });
+      console.error('[server] CatchErrorMiddlewareFailed', { message: (error as Error)?.message });
       res.status(503).json({
         errors: [
           {
