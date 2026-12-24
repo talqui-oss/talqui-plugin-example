@@ -4,12 +4,9 @@
  * Layer: Infrastructure (Adapter)
  *
  * The one credential this plugin sends to the Talqui platform (core REST API and RTM socket):
- *
- * - a self-registered plugin (the block the "Create plugin" screen shows: `PLUGIN_ID`, `PLUGIN_URN`,
- *   `AUTH_URL`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`) sends `Bearer <access token>`, an OAuth
- *   `client_credentials` token asked to `${AUTH_URL}/api/auth/oauth2/token` with HTTP Basic;
- * - a legacy plugin (credentials handed over by Talqui, `PLUGIN_TOKEN` set) keeps sending
- *   `Plugin base64(PLUGIN_ID:PLUGIN_TOKEN)`.
+ * `Bearer <access token>`, an OAuth `client_credentials` token asked to
+ * `${AUTH_URL}/api/auth/oauth2/token` with HTTP Basic. The client comes from the block the "Create
+ * plugin" screen shows: `PLUGIN_ID`, `PLUGIN_URN`, `AUTH_URL`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`.
  *
  * The access token is opaque and lives 1 hour. It is cached in memory, renewed 5 minutes before it
  * expires, and concurrent callers share one request. Neither the token nor the secret is ever logged,
@@ -26,14 +23,9 @@ export const hasEnv = (name: string): boolean => !!process.env[name];
 export const clientBasicAuthorization = (): string =>
   `Basic ${Buffer.from(`${process.env.AUTH_CLIENT_ID}:${process.env.AUTH_CLIENT_SECRET}`, 'utf8').toString('base64')}`;
 
-/** What the registration (or, for a legacy plugin, Talqui) hands out. */
-const CREDENTIAL_ENV = ['PLUGIN_ID', 'PLUGIN_URN', 'PLUGIN_TOKEN', 'AUTH_URL', 'AUTH_CLIENT_ID', 'AUTH_CLIENT_SECRET'];
-const CLIENT_ENV = ['PLUGIN_ID', 'PLUGIN_URN', 'AUTH_URL', 'AUTH_CLIENT_ID', 'AUTH_CLIENT_SECRET'];
-const LEGACY_ENV = ['PLUGIN_ID', 'PLUGIN_TOKEN'];
+/** What the registration hands out. */
+const CREDENTIAL_ENV = ['PLUGIN_ID', 'PLUGIN_URN', 'AUTH_URL', 'AUTH_CLIENT_ID', 'AUTH_CLIENT_SECRET'];
 const ADDRESS_ENV = ['REST_API_ADDRESS', 'RTM_API_ADDRESS'];
-
-/** Legacy plugins only: the `Plugin` scheme is used if and only if `PLUGIN_TOKEN` is set. */
-const usesLegacyToken = (): boolean => hasEnv('PLUGIN_TOKEN');
 
 /**
  * `false` before the registration: no credential is set, so the API only serves the discovery manifest
@@ -42,7 +34,7 @@ const usesLegacyToken = (): boolean => hasEnv('PLUGIN_TOKEN');
  */
 export const hasPlatformCredential = (): boolean => {
   if (!CREDENTIAL_ENV.some(hasEnv)) return false;
-  const missing = [...(usesLegacyToken() ? LEGACY_ENV : CLIENT_ENV), ...ADDRESS_ENV].filter((name) => !hasEnv(name));
+  const missing = [...CREDENTIAL_ENV, ...ADDRESS_ENV].filter((name) => !hasEnv(name));
   if (missing.length) {
     throw new Error(
       `Incomplete Talqui credentials, missing: ${missing.join(', ')}. ` +
@@ -105,9 +97,6 @@ export const clearAccessToken = (): void => {
 
 /** `Authorization` for the core REST API and the RTM socket handshake. */
 export async function talquiAuthorization(): Promise<string> {
-  if (usesLegacyToken()) {
-    return `Plugin ${Buffer.from(`${process.env.PLUGIN_ID}:${process.env.PLUGIN_TOKEN}`, 'utf8').toString('base64')}`;
-  }
   return `Bearer ${await getAccessToken()}`;
 }
 
