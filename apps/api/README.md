@@ -255,7 +255,6 @@ curl -X POST http://localhost:9050/mcp \
 | `POOLING_INTERVAL` | Tenant-connection refresh interval (ms) | `60000` |
 | `MCP_AUTH_DISABLED` | **Local development only.** `true` opens `POST /mcp` to anyone (MCP Inspector, curl). Refused at boot in production or on a registered plugin | off |
 | `WIDGET_AUTH_DISABLED` | **Local development only.** `true` opens the `/v1` routes to anyone. Refused at boot in production or on a registered plugin | off |
-| `PLUGIN_TOKEN` | **Legacy plugins only.** When set, the API sends the old `Plugin` credential instead of the OAuth token | — |
 
 > ⚠️ **Never commit `.env`**. The `.gitignore` already excludes it. The API never logs the secret or a token; keep it that way in your own code (see [Logging](#logging)).
 

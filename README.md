@@ -27,7 +27,6 @@
   - [Managing the plugin and its secret](#managing-the-plugin-and-its-secret)
 - [Inspecting your MCP tools](#inspecting-your-mcp-tools)
 - [Project layout](#project-layout)
-- [Legacy plugins](#legacy-plugins)
 - [Documentation](#documentation)
 - [License](#license)
 
@@ -255,10 +254,6 @@ talqui-plugin-boilerplate/
 ```
 
 > Backend work happens inside [`apps/api/`](apps/api/) — see [`apps/api/README.md`](apps/api/README.md) for adding tools/routes and replacing the demo domain. The optional operator UI lives in [`apps/widget/`](apps/widget/) — see [`apps/widget/README.md`](apps/widget/README.md).
-
-## Legacy plugins
-
-Plugins created before the self-service registration received a `PLUGIN_ID` / `PLUGIN_TOKEN` pair from Talqui. The code still sends that credential when `PLUGIN_TOKEN` is set, so those deployments keep working. It is not available to new plugins: register as described above.
 
 ## Documentation
 

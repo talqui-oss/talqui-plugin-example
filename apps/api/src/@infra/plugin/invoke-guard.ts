@@ -20,7 +20,7 @@
  *
  *   1. the plugin is registered (own URN carries the owner tenant, AUTH_* set)   else 403
  *   2. `Authorization` is present                                                else 401
- *   3. it is `Bearer tq_at_…` (legacy `Plugin` credentials are never accepted)   else 401
+ *   3. it is `Bearer tq_at_…` (no other scheme is accepted)                      else 401
  *   4. introspection answers 200 with `active: true`                              else 401
  *      (an active answer is reused for up to 60 s, never past the token's `exp`)
  *      (auth unreachable or failing: 503 / 502, still refused)

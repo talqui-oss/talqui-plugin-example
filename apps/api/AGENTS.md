@@ -44,7 +44,7 @@ graph LR
     API --> EXT
 ```
 
-- **Registration** is self-service: the customer gives Talqui the manifest URL and gets back the `.env` block (`PLUGIN_ID`, `PLUGIN_URN`, `AUTH_URL`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`). There is no `PLUGIN_TOKEN` for new plugins; the legacy `Plugin` scheme is used only when `PLUGIN_TOKEN` is set.
+- **Registration** is self-service: the customer gives Talqui the manifest URL and gets back the `.env` block (`PLUGIN_ID`, `PLUGIN_URN`, `AUTH_URL`, `AUTH_CLIENT_ID`, `AUTH_CLIENT_SECRET`).
 - **Outbound credential** lives in one file, `@infra/adapters/talquiAuthorization.ts` (`client_credentials` token: cache, renewal, single-flight, one retry on 401).
 - **Inbound invokes** (capabilities and `POST /mcp`) are authorized in one file, `@infra/plugin/invoke-guard.ts`. It is a hand-kept mirror of Talqui's internal SDK and MCP server package (versions in its header): keep the rule order and log names, fail closed, never add a bypass.
 - **Plugin Controller** keeps the tenant→connection map in sync and re-emits socket events.
@@ -93,7 +93,6 @@ public/icon.svg                # Plugin icon (served at /.talqui/assets/icon.svg
 | `PUBLIC_URL` | Public https origin; gives `surfaces.widget` = `<PUBLIC_URL>/widget/` |
 | `RTM_API_ADDRESS` / `REST_API_ADDRESS` | Talqui RTM and core REST endpoints (required once registered) |
 | `PLUGIN_ID` / `PLUGIN_URN` / `AUTH_URL` / `AUTH_CLIENT_ID` / `AUTH_CLIENT_SECRET` | The registration block, all or none. `PLUGIN_URN` (`urn:talqui:<slug>:<major>:<tenantID>`) is the assigned identity: served in the manifest, checked by the invoke guard, never a provider key |
-| `PLUGIN_TOKEN` | Legacy plugins only; switches the outbound credential to the `Plugin` scheme |
 | `POOLING_INTERVAL` | RTM polling interval in ms (default `60000`) |
 | `WIDGET_AUTH_DISABLED` / `MCP_AUTH_DISABLED` | Local development only: `true` skips `requireOperator` / `requireMcpInvoke`. Boot fails if set in production or on a registered plugin (`src/utils/authOptOut.ts`) |
 
